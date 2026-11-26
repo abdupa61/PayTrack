@@ -1,0 +1,26 @@
+{
+  "name": "paytrack",
+  "version": "2.1.0",
+  "private": true,
+  "description": "PayTrack — borç ve bütçe takip Android uygulaması",
+  "scripts": {
+    "build:web": "rm -rf www && mkdir -p www && cp src/index.html src/styles.css www/ && esbuild src/js/main.js --bundle --format=iife --target=chrome89 --minify --legal-comments=none --outfile=www/app.js",
+    "sync": "npm run build:web && cap sync android",
+    "build:apk": "npm run sync && cd android && ./gradlew assembleDebug",
+    "serve": "npm run build:web && cd www && python3 -m http.server 8080"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/filesystem": "^8.1.5",
+    "@capacitor/local-notifications": "^8.3.1",
+    "@capacitor/preferences": "^8.0.1",
+    "@capacitor/share": "^8.0.3",
+    "chart.js": "^4.6.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.3",
+    "esbuild": "^0.28.2"
+  }
+}

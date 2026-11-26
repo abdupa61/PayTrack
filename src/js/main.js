@@ -1,0 +1,430 @@
+// PayTrack — giriş noktası: başlatma, olay yönetimi, sekmeler, geri tuşu
+import {
+  S, load, saveNakit, saveTheme, saveNotif, onSaved, replaceAll, parseRecords, snapshot, restore, inPeriod,
+  findRecord,
+} from './store.js';
+import { icon, closeTop, confirmDialog, snack, hasOpenSheet } from './ui.js';
+import { refresh } from './actions.js';
+import { renderBudgetResult } from './budget.js';
+import {
+  openForm, openDetail, openPeriodPicker, openSortSheet, deleteWithUndo, togglePaidWithUndo,
+} from './sheets.js';
+import { onBackButton, exitApp, exportTextFile, setSystemBars, openNotificationSettings } from './native.js';
+import {
+  initNotifications, scheduleSync, refreshPermission, requestPermission, sendTestNotification,
+} from './notify.js';
+import { shiftPeriod, todayISO } from './util.js';
+
+const $ = id => document.getElementById(id);
+
+// ── Tema ──────────────────────────────────────────────
+const darkMQ = window.matchMedia('(prefers-color-scheme: dark)');
+function applyTheme() {
+  const dark = S.theme === 'dark' || (S.theme === 'system' && darkMQ.matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.querySelector('meta[name=color-scheme]').content = dark ? 'dark' : 'light';
+  const css = getComputedStyle(document.documentElement);
+  setSystemBars(dark, css.getPropertyValue('--bg').trim(), css.getPropertyValue('--surface').trim());
+}
+darkMQ.addEventListener('change', () => { if (S.theme === 'system') { applyTheme(); refresh(); } });
+
+// ── Sekmeler ve seçim modu ────────────────────────────
+function setTab(tab) {
+  if (S.selecting) exitSelect();
+  S.tab = tab;
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('hidden', v.id !== `view-${tab}`));
+  document.querySelectorAll('#bottomNav button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  updateFab();
+  window.scrollTo(0, 0);
+  refresh();
+}
+
+function updateFab() {
+  $('fab').classList.toggle('hidden', S.tab !== 'home' || S.selecting);
+}
+
+function enterSelect(id) {
+  S.selecting = true;
+  S.selection.clear();
+  if (id != null) S.selection.add(id);
+  document.body.classList.add('selecting');
+  updateFab();
+  refresh();
+}
+function exitSelect() {
+  S.selecting = false;
+  S.selection.clear();
+  document.body.classList.remove('selecting');
+  updateFab();
+  refresh();
+}
+function toggleSelection(id) {
+  if (S.selection.has(id)) S.selection.delete(id); else S.selection.add(id);
+  if (!S.selection.size) exitSelect(); else refresh();
+}
+
+function closeSearch() {
+  S.query = '';
+  $('searchInput').value = '';
+  $('searchBox').classList.add('hidden');
+  refresh();
+}
+
+// ── Yedekleme ─────────────────────────────────────────
+async function doExport() {
+  if (!S.records.length) { snack('Dışa aktarılacak kayıt yok'); return; }
+  try {
+    const r = await exportTextFile(`paytrack_yedek_${todayISO()}.json`, JSON.stringify(S.records, null, 2));
+    if (r === 'downloaded') snack('Yedek indirildi');
+  } catch (e) {
+    snack('Dışa aktarılamadı: ' + (e.message || e), { type: 'err' });
+  }
+}
+
+async function onImportFile(e) {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  let records;
+  try {
+    records = parseRecords(await file.text());
+  } catch (err) {
+    snack('Dosya okunamadı: ' + err.message, { type: 'err', duration: 5000 });
+    return;
+  }
+  const replacing = S.records.length;
+  const ok = await confirmDialog({
+    title: 'Yedek geri yüklensin mi?',
+    message: replacing
+      ? `Dosyada <b>${records.length}</b> kayıt var. Mevcut <b>${replacing}</b> kaydın yerini alacak.`
+      : `Dosyadaki <b>${records.length}</b> kayıt yüklenecek.`,
+    confirmText: 'Geri yükle',
+  });
+  if (!ok) return;
+  const snap = S.loadError ? null : snapshot();
+  try {
+    await replaceAll(records);
+  } catch (err) {
+    snack('Kaydedilemedi: ' + err.message, { type: 'err' });
+    return;
+  }
+  S.period = defaultPeriod();
+  setTab('home');
+  snack(`${records.length} kayıt yüklendi`, snap && replacing ? {
+    action: 'Geri al',
+    onAction: async () => { await restore(snap); S.period = defaultPeriod(); refresh(); snack('Geri alındı'); },
+  } : {});
+}
+
+async function wipeAll() {
+  const ok = await confirmDialog({
+    title: 'Tüm veriler silinsin mi?',
+    message: `${S.records.length} kayıt kalıcı olarak silinecek. Önce yedek almanız önerilir.`,
+    confirmText: 'Hepsini sil', danger: true,
+  });
+  if (!ok) return;
+  const snap = snapshot();
+  try {
+    await replaceAll([]);
+  } catch (err) {
+    snack(err.message, { type: 'err' });
+    return;
+  }
+  refresh();
+  snack('Tüm veriler silindi', {
+    action: 'Geri al',
+    onAction: async () => { await restore(snap); refresh(); snack('Geri alındı'); },
+  });
+}
+
+// ── Dönem ─────────────────────────────────────────────
+function currentPeriod() {
+  const d = new Date();
+  return { ay: d.getMonth() + 1, yil: d.getFullYear() };
+}
+// Bu ay kayıt varsa bu ayı, yoksa tüm dönemleri göster
+function defaultPeriod() {
+  const cur = currentPeriod();
+  return S.records.some(r => inPeriod(r, cur)) ? cur : null;
+}
+function stepPeriod(n) {
+  S.period = S.period ? shiftPeriod(S.period.ay, S.period.yil, n) : currentPeriod();
+  refresh();
+}
+
+// ── Bildirimler ───────────────────────────────────────
+function notifChanged() {
+  saveNotif();
+  scheduleSync();
+  refresh();
+}
+
+async function setNotificationsEnabled(on) {
+  if (on && S.notifPerm !== 'granted') {
+    const p = await requestPermission();
+    if (p !== 'granted') {
+      S.notif.enabled = true;   // tercih açık kalır; izin verilince çalışır
+      saveNotif();
+      refresh();
+      snack('Bildirim izni verilmedi', { action: 'Ayarlar', onAction: openNotificationSettings });
+      return;
+    }
+  }
+  S.notif.enabled = on;
+  notifChanged();
+  if (on) snack('Ödeme hatırlatmaları açık');
+}
+
+// Bildirime dokunulunca: tek borçsa detayını, birden fazlaysa o ayın bekleyenlerini göster
+function openFromNotification(extra) {
+  if (!extra || extra.test) return;
+  closeTop();
+  const ids = (extra.ids || []).filter(id => findRecord(id));
+  if (ids.length === 1) {
+    const r = findRecord(ids[0]);
+    S.period = { ay: r.donem_ay, yil: r.donem_yil };
+    setTab('home');
+    openDetail(r.id);
+    return;
+  }
+  if (extra.tarih) {
+    const [y, m] = String(extra.tarih).split('-').map(Number);
+    if (y && m) S.period = { ay: m, yil: y };
+  }
+  S.filter = 'pending';
+  setTab('home');
+}
+
+document.addEventListener('change', e => {
+  if (e.target.id === 'notifEnabled') setNotificationsEnabled(e.target.checked);
+  if (e.target.id === 'notifTime' && e.target.value) {
+    const [h, m] = e.target.value.split(':').map(Number);
+    if (Number.isInteger(h) && Number.isInteger(m)) {
+      S.notif.hour = h;
+      S.notif.minute = m;
+      notifChanged();
+    }
+  }
+});
+
+// ── Olaylar ───────────────────────────────────────────
+const actions = {
+  'tab': el => setTab(el.dataset.tab),
+  'add': () => openForm(),
+  'open-detail': el => {
+    const id = +el.dataset.id;
+    if (S.selecting && el.classList.contains('debt')) toggleSelection(id);
+    else openDetail(id);
+  },
+  'toggle-paid': el => togglePaidWithUndo(+el.dataset.id),
+  'select-toggle': el => toggleSelection(+el.dataset.id),
+  'exit-select': () => exitSelect(),
+  'select-all': () => {
+    const ids = [...document.querySelectorAll('#debtList .debt')].map(d => +d.dataset.id);
+    const all = ids.every(id => S.selection.has(id));
+    ids.forEach(id => (all ? S.selection.delete(id) : S.selection.add(id)));
+    if (!S.selection.size) exitSelect(); else refresh();
+  },
+  'delete-selected': async () => {
+    const ids = [...S.selection];
+    if (!ids.length) return;
+    const ok = await confirmDialog({
+      title: `${ids.length} kayıt silinsin mi?`,
+      message: 'Silme işlemini hemen ardından geri alabilirsiniz.',
+      confirmText: 'Sil', danger: true,
+    });
+    if (!ok) return;
+    exitSelect();
+    deleteWithUndo(ids);
+  },
+  'filter': el => { S.filter = el.dataset.filter; refresh(); },
+  'toggle-search': () => {
+    const box = $('searchBox');
+    if (box.classList.contains('hidden')) {
+      box.classList.remove('hidden');
+      $('searchInput').focus();
+    } else closeSearch();
+  },
+  'clear-search': () => closeSearch(),
+  'open-sort': () => openSortSheet(),
+  'open-periods': () => openPeriodPicker(),
+  'prev-period': () => stepPeriod(-1),
+  'next-period': () => stepPeriod(1),
+  'all-periods': () => { S.period = null; refresh(); },
+  'goto-period': el => { S.period = { ay: +el.dataset.ay, yil: +el.dataset.yil }; setTab('home'); },
+  'dismiss-alert': () => { S.alertDismissed = true; refresh(); },
+  'show-overdue': () => { S.period = null; S.filter = 'pending'; S.sort = { col: 'tarih', dir: 'asc' }; refresh(); },
+  'analytics-tab': el => { S.analyticsTab = el.dataset.atab; refresh(); },
+  'theme': el => { S.theme = el.dataset.value; saveTheme(); applyTheme(); refresh(); },
+  'export': () => doExport(),
+  'notif-offset': el => {
+    const o = +el.dataset.offset;
+    const set = new Set(S.notif.offsets);
+    if (set.has(o)) {
+      if (set.size === 1) { snack('En az bir hatırlatma zamanı seçili olmalı'); return; }
+      set.delete(o);
+    } else set.add(o);
+    S.notif.offsets = [...set].sort((a, b) => b - a);
+    notifChanged();
+  },
+  'notif-test': async () => {
+    try {
+      await sendTestNotification();
+      snack('Deneme bildirimi birkaç saniye içinde gelecek');
+    } catch (e) {
+      snack('Bildirim gönderilemedi: ' + (e.message || e), { type: 'err' });
+    }
+  },
+  'notif-open-settings': () => openNotificationSettings(),
+  'import': () => $('importFile').click(),
+  'wipe': () => wipeAll(),
+};
+
+let suppressClick = false;
+document.addEventListener('click', e => {
+  if (suppressClick) { suppressClick = false; e.preventDefault(); e.stopPropagation(); return; }
+  const el = e.target.closest('[data-action]');
+  if (!el || el.disabled) return;
+  const fn = actions[el.dataset.action];
+  if (fn) { e.preventDefault(); fn(el, e); }
+}, true);
+
+// Uzun basınca seçim modu
+let pressTimer = null, pressStart = null;
+document.addEventListener('pointerdown', e => {
+  const card = e.target.closest('.debt');
+  if (!card || S.selecting || S.tab !== 'home') return;
+  pressStart = { x: e.clientX, y: e.clientY };
+  pressTimer = setTimeout(() => {
+    pressTimer = null;
+    suppressClick = true;
+    setTimeout(() => { suppressClick = false; }, 600);
+    if (navigator.vibrate) navigator.vibrate(15);
+    enterSelect(+card.dataset.id);
+  }, 480);
+});
+const cancelPress = () => { clearTimeout(pressTimer); pressTimer = null; };
+document.addEventListener('pointerup', cancelPress);
+document.addEventListener('pointercancel', cancelPress);
+document.addEventListener('pointermove', e => {
+  if (pressTimer && pressStart && Math.hypot(e.clientX - pressStart.x, e.clientY - pressStart.y) > 10) cancelPress();
+});
+document.addEventListener('contextmenu', e => { if (e.target.closest('.debt')) e.preventDefault(); });
+
+// ── Kaydırarak ay değiştirme (üst başlık ve özet kartı) ─────────
+// Sola kaydır → sonraki ay, sağa kaydır → önceki ay. İçerik parmağı takip eder.
+function setupPeriodSwipe() {
+  const zones = [$('appbarPeriod'), document.querySelector('.summary')];
+  const movers = () => [document.querySelector('.period-btn'), document.querySelector('.summary')];
+  const setX = (x, animate) => movers().forEach(el => {
+    el.style.transition = animate ? 'transform .18s ease, opacity .18s ease' : 'none';
+    el.style.transform = x ? `translateX(${x}px)` : '';
+    el.style.opacity = x ? String(Math.max(0.3, 1 - Math.abs(x) / 260)) : '';
+  });
+
+  let start = null, dx = 0, locked = null, busy = false;
+  const onStart = e => {
+    if (busy || S.selecting || e.touches.length !== 1) return;
+    start = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    dx = 0;
+    locked = null;
+  };
+  const onMove = e => {
+    if (!start) return;
+    const mx = e.touches[0].clientX - start.x;
+    const my = e.touches[0].clientY - start.y;
+    if (locked === null && Math.hypot(mx, my) > 8) locked = Math.abs(mx) > Math.abs(my) * 1.2 ? 'x' : 'y';
+    if (locked !== 'x') return;
+    if (e.cancelable) e.preventDefault();
+    dx = mx;
+    setX(dx * 0.6, false);
+  };
+  const onEnd = () => {
+    if (!start) return;
+    const wasX = locked === 'x';
+    start = null;
+    if (!wasX) return;
+    // Kaydırma bir dokunuş sayılmasın (dönem seçici açılmasın)
+    suppressClick = true;
+    setTimeout(() => { suppressClick = false; }, 350);
+    if (Math.abs(dx) < 60) { setX(0, true); return; }
+    const dir = dx < 0 ? 1 : -1;
+    busy = true;
+    setX(-dir * 120, true);
+    setTimeout(() => {
+      stepPeriod(dir);
+      if (navigator.vibrate) navigator.vibrate(8);
+      setX(dir * 120, false);
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        setX(0, true);
+        setTimeout(() => { busy = false; }, 200);
+      }));
+    }, 160);
+  };
+  zones.forEach(z => {
+    z.addEventListener('touchstart', onStart, { passive: true });
+    z.addEventListener('touchmove', onMove, { passive: false });
+    z.addEventListener('touchend', onEnd);
+    z.addEventListener('touchcancel', onEnd);
+  });
+}
+
+// Android geri tuşu: açık pencereyi kapat → seçimi bırak → aramayı kapat → ana sekmeye dön → çık
+function handleBack() {
+  if (closeTop()) return;
+  if (S.selecting) { exitSelect(); return; }
+  if (!$('searchBox').classList.contains('hidden')) { closeSearch(); return; }
+  if (S.tab !== 'home') { setTab('home'); return; }
+  exitApp();
+}
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') handleBack();
+});
+
+// ── Başlat ────────────────────────────────────────────
+async function init() {
+  document.querySelectorAll('i[data-icon]').forEach(el => { el.outerHTML = icon(el.dataset.icon); });
+
+  await load();
+  applyTheme();
+  S.period = defaultPeriod();
+
+  $('searchInput').addEventListener('input', e => { S.query = e.target.value; refresh(); });
+  $('nakitInput').addEventListener('input', e => {
+    S.nakit = e.target.value.trim();
+    saveNakit();
+    renderBudgetResult();
+  });
+  $('importFile').addEventListener('change', onImportFile);
+  onBackButton(handleBack);
+  setupPeriodSwipe();
+
+  // Gün değişince (uygulama arka plandan dönünce) vade durumlarını yenile
+  document.addEventListener('visibilitychange', async () => {
+    if (document.hidden) return;
+    // Kullanıcı sistem ayarlarından izni değiştirmiş olabilir
+    const before = S.notifPerm;
+    await refreshPermission();
+    if (before !== S.notifPerm) scheduleSync();
+    if (!hasOpenSheet()) refresh();
+  });
+
+  setTab('home');
+  document.body.classList.add('ready');
+
+  // Bildirimler (arayüz göründükten sonra): kayıt değiştikçe yeniden planla; ilk açılışta izni iste
+  onSaved(scheduleSync);
+  try {
+    await initNotifications(openFromNotification);
+    if (S.notif.enabled && S.notifPerm === 'prompt') await requestPermission();
+  } catch (e) {
+    console.error('Bildirimler başlatılamadı', e);
+  }
+  scheduleSync();
+  refresh();
+}
+
+init().catch(err => {
+  console.error(err);
+  document.body.innerHTML = `<div style="padding:32px;font-family:sans-serif">Uygulama başlatılamadı: ${String(err.message || err)}</div>`;
+});

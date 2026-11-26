@@ -1,0 +1,10 @@
+{
+  "appId": "com.paytrack.app",
+  "appName": "PayTrack",
+  "webDir": "www",
+  "plugins": {
+    "SystemBars": {
+      "initialViewportFitValueHint": "cover"
+    }
+  }
+}

@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="tr">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>PayTrack</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+
+<body>
+  <div class="app" id="app">
+
+    <!-- ÜST ÇUBUK -->
+    <header class="appbar" id="appbar">
+      <div class="appbar-main" id="appbarPeriod">
+        <button class="icon-btn" data-action="prev-period" aria-label="Önceki ay"><i data-icon="chevL"></i></button>
+        <button class="period-btn" data-action="open-periods">
+          <span class="period-title"><span id="periodLabel">Tüm Dönemler</span><i data-icon="chevD"></i></span>
+          <span class="period-sub" id="periodSub"></span>
+        </button>
+        <button class="icon-btn" data-action="next-period" aria-label="Sonraki ay"><i data-icon="chevR"></i></button>
+      </div>
+      <div class="appbar-main appbar-plain hidden" id="appbarPlain">
+        <h1 id="plainTitle"></h1>
+      </div>
+      <div class="appbar-main appbar-select hidden" id="appbarSelect">
+        <button class="icon-btn" data-action="exit-select" aria-label="Seçimi kapat"><i data-icon="x"></i></button>
+        <h1 id="selectCount">0 seçildi</h1>
+        <button class="icon-btn" data-action="select-all" aria-label="Tümünü seç"><i data-icon="selectAll"></i></button>
+        <button class="icon-btn danger" data-action="delete-selected" aria-label="Seçilenleri sil"><i data-icon="trash"></i></button>
+      </div>
+    </header>
+
+    <main class="views">
+
+      <!-- BORÇLAR -->
+      <section class="view" id="view-home">
+        <div id="loadErrorBanner"></div>
+
+        <div class="summary">
+          <div class="summary-top">
+            <div>
+              <div class="summary-label">Bekleyen ödeme</div>
+              <div class="summary-amount" id="sumBekleyen">—</div>
+            </div>
+            <div class="ring" id="sumRing" style="--p:0">
+              <span id="sumOran">%0</span>
+            </div>
+          </div>
+          <div class="progress"><div class="progress-fill" id="sumBar"></div></div>
+          <div class="summary-stats">
+            <div><span>Ödenen</span><strong id="sumOdenen">—</strong></div>
+            <div><span>Toplam</span><strong id="sumToplam">—</strong></div>
+          </div>
+        </div>
+
+        <div id="alertCard"></div>
+
+        <div class="toolbar">
+          <div class="segmented" id="filterSeg">
+            <button data-action="filter" data-filter="all" class="active">Tümü <b id="cntAll"></b></button>
+            <button data-action="filter" data-filter="pending">Bekleyen <b id="cntPending"></b></button>
+            <button data-action="filter" data-filter="paid">Ödendi <b id="cntPaid"></b></button>
+          </div>
+          <button class="icon-btn tonal" data-action="toggle-search" aria-label="Ara"><i data-icon="search"></i></button>
+          <button class="icon-btn tonal" data-action="open-sort" aria-label="Sırala"><i data-icon="sort"></i></button>
+        </div>
+
+        <div class="search-box hidden" id="searchBox">
+          <i data-icon="search"></i>
+          <input type="search" id="searchInput" placeholder="Kalem veya not ara" autocomplete="off">
+          <button class="icon-btn" data-action="clear-search" aria-label="Aramayı temizle"><i data-icon="x"></i></button>
+        </div>
+
+        <div id="debtList" class="debt-list"></div>
+        <div id="listFooter" class="list-footer"></div>
+      </section>
+
+      <!-- BÜTÇE -->
+      <section class="view hidden" id="view-budget">
+        <div class="card">
+          <label class="field-label" for="nakitInput">Elimdeki para</label>
+          <div class="money-input">
+            <input type="text" inputmode="decimal" id="nakitInput" placeholder="0" autocomplete="off">
+            <span>₺</span>
+          </div>
+          <p class="hint" id="budgetHint"></p>
+        </div>
+        <div id="budgetResult"></div>
+        <div id="budgetPlan"></div>
+      </section>
+
+      <!-- ANALİZ -->
+      <section class="view hidden" id="view-analytics">
+        <div class="segmented full" id="analyticsSeg">
+          <button data-action="analytics-tab" data-atab="trend" class="active">Aylık</button>
+          <button data-action="analytics-tab" data-atab="kalem">Kalemler</button>
+          <button data-action="analytics-tab" data-atab="yillik">Yıllık</button>
+        </div>
+        <div id="analyticsBody"></div>
+      </section>
+
+      <!-- AYARLAR -->
+      <section class="view hidden" id="view-settings"></section>
+    </main>
+
+    <button class="fab" id="fab" data-action="add" aria-label="Yeni borç ekle">
+      <i data-icon="plus"></i><span>Borç ekle</span>
+    </button>
+
+    <nav class="bottom-nav" id="bottomNav">
+      <button data-action="tab" data-tab="home" class="active"><span class="nav-ic"><i data-icon="receipt"></i></span><span>Borçlar</span></button>
+      <button data-action="tab" data-tab="budget"><span class="nav-ic"><i data-icon="wallet"></i></span><span>Bütçe</span></button>
+      <button data-action="tab" data-tab="analytics"><span class="nav-ic"><i data-icon="chart"></i></span><span>Analiz</span></button>
+      <button data-action="tab" data-tab="settings"><span class="nav-ic"><i data-icon="settings"></i></span><span>Ayarlar</span></button>
+    </nav>
+  </div>
+
+  <div class="snackbar" id="snackbar" role="status" aria-live="polite"></div>
+  <input type="file" id="importFile" hidden>
+
+  <script src="app.js"></script>
+</body>
+
+</html>
