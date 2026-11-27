@@ -2,3 +2,6 @@ node_modules/
 www/
 .DS_Store
 dist/
+
+# Kişisel yedek dosyaları
+*_yedek_*.json
