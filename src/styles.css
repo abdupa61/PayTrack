@@ -308,9 +308,9 @@ body.has-snack .fab { transform: translateY(-68px); }
 }
 .bottom-nav button {
   flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
-  font-size: 12px; font-weight: 600; color: var(--text-2);
+  font-size: 11.5px; font-weight: 600; color: var(--text-2); white-space: nowrap; min-width: 0;
 }
-.nav-ic { width: 60px; height: 32px; border-radius: 99px; display: grid; place-items: center; transition: background .2s; }
+.nav-ic { width: 56px; height: 32px; border-radius: 99px; display: grid; place-items: center; transition: background .2s; }
 .bottom-nav button.active { color: var(--text); }
 .bottom-nav button.active .nav-ic { background: var(--primary-soft); color: var(--primary); }
 body.selecting .bottom-nav { pointer-events: none; }
@@ -534,3 +534,52 @@ label.setting-row { cursor: pointer; }
 @media (min-width: 600px) {
   .summary-amount { font-size: 34px; }
 }
+
+/* ── Altın / Döviz ────────────────────────────────── */
+.assets-summary { background: linear-gradient(135deg, #b7791f 0%, #d69e2e 50%, #ecc94b 100%); box-shadow: 0 10px 30px rgba(183, 121, 31, .28); }
+html[data-theme="dark"] .assets-summary { background: linear-gradient(135deg, #8a5a14 0%, #a87420 55%, #b98a2a 100%); box-shadow: none; }
+.assets-summary.neg { background: linear-gradient(135deg, #be123c 0%, #e11d48 60%, #f43f5e 100%); box-shadow: 0 10px 30px rgba(225, 29, 72, .25); }
+html[data-theme="dark"] .assets-summary.neg { background: linear-gradient(135deg, #8f1233 0%, #a8173e 60%, #b9244b 100%); }
+.assets-summary .summary-stats { margin-top: 14px; }
+
+.rates-card { padding: 14px 16px; }
+.rates-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.rates-head > div { display: flex; flex-direction: column; min-width: 0; }
+.rates-head strong { font-size: 15px; }
+.rates-head small { font-size: 12.5px; color: var(--text-2); }
+.rates-head .icon-btn { margin-right: -8px; }
+.icon-btn.spin .ic { animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.rates-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 12px; }
+.rate { background: var(--surface-2); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 1px; }
+.rate-name { font-size: 13px; color: var(--text); font-weight: 700; margin-bottom: 4px; }
+.rate-vals { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.rate-vals div { display: flex; flex-direction: column; min-width: 0; }
+.rate-vals small { font-size: 11px; color: var(--text-2); font-weight: 600; }
+.rate-vals strong { font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.hold-row { padding-left: 14px; }
+.debt.hold-row + .debt.hold-row::before { left: 66px; }
+.hold-ic, .ag-ic { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0; font-weight: 750; font-size: 17px; }
+.hold-ic .ic, .ag-ic .ic { width: 20px; height: 20px; }
+.hold-ic.altin, .ag-ic.altin { background: #fdf3d7; color: #b7791f; }
+.hold-ic.doviz, .ag-ic.doviz { background: var(--green-soft); color: var(--green); }
+html[data-theme="dark"] .hold-ic.altin, html[data-theme="dark"] .ag-ic.altin { background: #3a2e12; color: #ecc94b; }
+
+.chip-group-label { font-size: 13px; font-weight: 650; color: var(--text-2); margin: 2px 0 2px; }
+.asset-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+.asset-chips button { height: 40px; padding: 0 14px 0 8px; border-radius: 99px; background: var(--surface-2); border: 1.5px solid transparent; font-size: 14px; font-weight: 600; color: var(--text); display: inline-flex; align-items: center; gap: 6px; }
+.asset-chips button.active { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); }
+.ac-ic { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 800; }
+.ac-ic.altin { background: #fdf3d7; color: #d69e2e; font-size: 12px; }
+.ac-ic.doviz { background: var(--green-soft); color: var(--green); }
+html[data-theme="dark"] .ac-ic.altin { background: #3a2e12; color: #ecc94b; }
+.qty-row { display: flex; align-items: center; gap: 8px; }
+.qty-row .money-input { flex: 1; }
+.qty-step { width: 50px; height: 54px; border-radius: var(--r); background: var(--surface-2); font-size: 24px; font-weight: 600; color: var(--primary); flex-shrink: 0; }
+.qty-step:active { background: var(--surface-3); }
+.preview-box { margin-top: 4px; padding: 12px 14px; border-radius: var(--r); background: var(--primary-soft); display: flex; flex-direction: column; gap: 1px; }
+.preview-box span { font-size: 12.5px; font-weight: 600; color: var(--primary); }
+.preview-box strong { font-size: 22px; font-weight: 750; font-variant-numeric: tabular-nums; color: var(--text); }
+.preview-box small { font-size: 12px; color: var(--text-2); }
+.footnote { font-size: 12.5px; color: var(--text-2); text-align: center; padding: 0 12px; }

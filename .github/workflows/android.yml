@@ -1,0 +1,96 @@
+# main'e her gönderimde debug APK derler ve GitHub Releases'a koyar (v<versionName> etiketiyle).
+# Telefondan indirmek için: https://github.com/<sahip>/PayTrack/releases
+#
+# ÖNEMLİ: APK, telefondaki uygulamayla AYNI anahtarla imzalanmalı; yoksa güncelleme kurulmaz ve
+# kullanıcının yerel verileri kaybolur. Anahtar DEBUG_KEYSTORE_B64 secret'ından gelir ve parmak izi
+# aşağıda doğrulanır. Secret yoksa veya parmak izi tutmazsa APK yayınlanmaz.
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: true
+
+env:
+  EXPECTED_CERT_SHA256: 27dcb2b7df15254025ec8fd38d13d5b4f52cdf97a64149def5a75ac42ae32e9b
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+
+      - name: İmza anahtarını yükle
+        env:
+          DEBUG_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$DEBUG_KEYSTORE_B64" ]; then
+            echo "::error::DEBUG_KEYSTORE_B64 secret tanımlı değil. Telefondaki uygulamayla aynı anahtar olmadan APK yayınlanmaz."
+            exit 1
+          fi
+          mkdir -p ~/.android
+          echo "$DEBUG_KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+
+      - name: Bağımlılıklar
+        run: npm ci
+
+      - name: Web derlemesi ve Android senkronizasyonu
+        run: npm run sync
+
+      - name: APK derle
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: İmzayı doğrula
+        id: apk
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          SIGNER=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner
+          DIGEST=$("$SIGNER" verify --print-certs "$APK" | grep -m1 'SHA-256 digest' | awk '{print $NF}')
+          echo "İmza: $DIGEST"
+          if [ "$DIGEST" != "$EXPECTED_CERT_SHA256" ]; then
+            echo "::error::APK imzası beklenenden farklı ($DIGEST). Bu APK mevcut uygulamanın üzerine kurulamaz."
+            exit 1
+          fi
+          VER=$(grep -oP 'versionName "\K[^"]+' android/app/build.gradle)
+          OUT="PayTrack-$VER-debug.apk"
+          cp "$APK" "$OUT"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "file=$OUT" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.apk.outputs.file }}
+          path: ${{ steps.apk.outputs.file }}
+
+      - name: Release'e yükle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VER: ${{ steps.apk.outputs.version }}
+          FILE: ${{ steps.apk.outputs.file }}
+        run: |
+          TAG="v$VER"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "PayTrack $VER" \
+              --notes "Telefondaki uygulamanın üzerine kurun; verileriniz korunur. Uygulamayı önce kaldırmayın."
+          fi
+          gh release upload "$TAG" "$FILE" --clobber

@@ -1,7 +1,6 @@
 // Ayarlar ekranı
 import { S, NOTIF_OFFSETS } from './store.js';
 import { icon } from './ui.js';
-import { fmtTL } from './util.js';
 import { notificationsSupported, describeNext } from './notify.js';
 
 export const APP_VERSION = '2.1.0';
@@ -53,7 +52,6 @@ function notificationsSection() {
 }
 
 export function renderSettings() {
-  const total = S.records.reduce((s, r) => s + r.tutar, 0);
   const themeBtn = (v, label) =>
     `<button data-action="theme" data-value="${v}" class="${S.theme === v ? 'active' : ''}">${label}</button>`;
   document.getElementById('view-settings').innerHTML = `
@@ -87,9 +85,9 @@ export function renderSettings() {
       <div class="setting-row static">
         <span class="sr-ic ok">${icon('shield')}</span>
         <span class="sr-text"><strong>Veriler yalnızca bu cihazda</strong>
-          <small>${S.records.length} kayıt · ${fmtTL(total)}. İnternet bağlantısı kullanılmaz; uygulamayı kaldırmadan önce yedek alın.</small></span>
+          <small>${S.records.length} borç · ${S.holdings.length} altın/döviz kaydı. İnternet yalnızca güncel kurlar için (Altınkaynak) kullanılır; kayıtlarınız cihazdan çıkmaz. Uygulamayı kaldırmadan önce yedek alın.</small></span>
       </div>
-      <button class="setting-row danger" data-action="wipe" ${S.records.length ? '' : 'disabled'}>
+      <button class="setting-row danger" data-action="wipe" ${S.records.length || S.holdings.length ? '' : 'disabled'}>
         <span class="sr-ic">${icon('trash')}</span>
         <span class="sr-text"><strong>Tüm verileri sil</strong><small>Bu cihazdaki bütün kayıtlar silinir</small></span>
       </button>

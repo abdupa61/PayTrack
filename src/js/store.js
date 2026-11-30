@@ -1,10 +1,16 @@
 // Uygulama durumu ve veri işlemleri. Veriler yalnızca cihazda saklanır.
-// Kayıt biçimi eski sürümle aynıdır:
+// Borç kaydı biçimi eski sürümle aynıdır:
 // { id, odendi, tarih:"YYYY-MM-DD", kalem, tutar, donem_ay, donem_yil, notlar }
+// Altın/döviz kaydı (ayrı anahtarda):
+// { id, tur:"varlik"|"borc", kod:"USD"|"GA"|..., miktar, not, tarih:"YYYY-MM-DD" }
 import { storage } from './native.js';
 import { addMonthsISO, shiftPeriod, todayISO } from './util.js';
+import { ASSET_CODES } from './assets.js';
 
-const KEYS = { records: 'paytrack_debts', nakit: 'paytrack_nakit', theme: 'paytrack_theme', notif: 'paytrack_notif' };
+const KEYS = {
+  records: 'paytrack_debts', holdings: 'paytrack_holdings',
+  nakit: 'paytrack_nakit', theme: 'paytrack_theme', notif: 'paytrack_notif',
+};
 
 // Bildirim ayarları: saat, ve vadeden kaç gün önce hatırlatılacağı (0 = vade günü)
 export const NOTIF_DEFAULTS = { enabled: true, hour: 10, minute: 0, offsets: [1, 0] };
@@ -13,6 +19,10 @@ export const NOTIF_OFFSETS = [0, 1, 3];
 export const S = {
   records: [],
   loadError: null,      // Kayıtlar okunamadıysa, üzerine yazmamak için kaydetme engellenir
+  holdings: [],         // Altın/döviz varlık ve borçları
+  holdingsTab: 'varlik',
+  rates: null,          // Altınkaynak kurları (rates.js)
+  ratesState: 'idle',   // idle | loading | error
   period: null,         // { ay, yil } veya null (tüm dönemler)
   filter: 'all',        // all | pending | paid
   sort: { col: 'tarih', dir: 'asc' },
@@ -59,10 +69,63 @@ export function parseRecords(json) {
   return out;
 }
 
+export function normalizeHolding(h, fallbackId) {
+  if (!h || typeof h !== 'object') throw new Error('Geçersiz varlık kaydı');
+  const miktar = Number(h.miktar);
+  if (!ASSET_CODES.includes(h.kod)) throw new Error(`Bilinmeyen varlık türü: ${h.kod}`);
+  if (!Number.isFinite(miktar) || miktar <= 0) throw new Error(`Geçersiz miktar: ${h.miktar}`);
+  return {
+    id: Number.isFinite(+h.id) ? +h.id : fallbackId,
+    tur: h.tur === 'borc' ? 'borc' : 'varlik',
+    kod: h.kod,
+    miktar,
+    not: String(h.not ?? ''),
+    tarih: /^\d{4}-\d{2}-\d{2}$/.test(h.tarih) ? h.tarih : todayISO(),
+  };
+}
+
+export function parseHoldings(json) {
+  const data = typeof json === 'string' ? JSON.parse(json) : json;
+  if (!Array.isArray(data)) throw new Error('Altın/döviz listesi okunamadı');
+  const out = data.map((h, i) => normalizeHolding(h, i + 1));
+  const seen = new Set();
+  let max = out.reduce((mx, h) => Math.max(mx, h.id || 0), 0);
+  out.forEach(h => { if (seen.has(h.id)) h.id = ++max; seen.add(h.id); });
+  return out;
+}
+
+// Yedek dosyası: eski sürüm düz borç listesi, yeni sürüm { borclar, varliklar } nesnesi.
+// Dönüş: { records, holdings }  (holdings === null → dosyada altın/döviz bölümü yok)
+export function parseBackup(json) {
+  const data = JSON.parse(json);
+  if (Array.isArray(data)) return { records: parseRecords(data), holdings: null };
+  if (data && typeof data === 'object' && Array.isArray(data.borclar)) {
+    return {
+      records: parseRecords(data.borclar),
+      holdings: Array.isArray(data.varliklar) ? parseHoldings(data.varliklar) : null,
+    };
+  }
+  throw new Error('Dosya bir PayTrack yedeği değil');
+}
+
+export function backupObject() {
+  return { uygulama: 'PayTrack', surum: 2, borclar: S.records, varliklar: S.holdings };
+}
+
 export async function load() {
-  const [raw, nakit, theme, notif] = await Promise.all([
+  const [raw, nakit, theme, notif, holdings] = await Promise.all([
     storage.get(KEYS.records), storage.get(KEYS.nakit), storage.get(KEYS.theme), storage.get(KEYS.notif),
+    storage.get(KEYS.holdings),
   ]);
+  if (holdings) {
+    try {
+      S.holdings = parseHoldings(holdings);
+    } catch (e) {
+      console.error('Altın/döviz kayıtları okunamadı', e);
+      S.loadError = e;
+      S.holdings = [];
+    }
+  }
   try {
     const n = notif ? JSON.parse(notif) : {};
     S.notif = {
@@ -83,7 +146,7 @@ export async function load() {
     S.records = parseRecords(raw);
   } catch (e) {
     console.error('Kayıtlar okunamadı', e);
-    S.loadError = e;
+    S.loadError = S.loadError || e;
     S.records = [];
   }
 }
@@ -95,6 +158,7 @@ export const onSaved = fn => savedListeners.push(fn);
 export async function save() {
   if (S.loadError) throw new Error('Kayıtlı veriler okunamadığı için değişiklik kaydedilmedi');
   await storage.set(KEYS.records, JSON.stringify(S.records));
+  await storage.set(KEYS.holdings, JSON.stringify(S.holdings));
   savedListeners.forEach(fn => { try { fn(); } catch (e) { console.error(e); } });
 }
 
@@ -102,23 +166,45 @@ export const saveNakit = () => storage.set(KEYS.nakit, S.nakit);
 export const saveTheme = () => storage.set(KEYS.theme, S.theme);
 export const saveNotif = () => storage.set(KEYS.notif, JSON.stringify(S.notif));
 
-// İçe aktarma kullanıcının bilinçli tercihi olduğu için okuma hatasını temizler
-export async function replaceAll(records) {
+// İçe aktarma kullanıcının bilinçli tercihi olduğu için okuma hatasını temizler.
+// holdings verilmezse (eski biçimli yedek) mevcut altın/döviz kayıtları korunur.
+export async function replaceAll(records, holdings = null) {
   S.records = records;
+  if (holdings) S.holdings = holdings;
   S.loadError = null;
   S.selection.clear();
   await save();
 }
 
 // ── Geri al ───────────────────────────────────────────
-export const snapshot = () => JSON.stringify(S.records);
+export const snapshot = () => JSON.stringify({ records: S.records, holdings: S.holdings });
+export function applySnapshot(snap) {
+  const d = JSON.parse(snap);
+  S.records = d.records;
+  S.holdings = d.holdings;
+}
 export async function restore(snap) {
-  S.records = JSON.parse(snap);
+  applySnapshot(snap);
   await save();
 }
 
 // ── Sorgular ──────────────────────────────────────────
 export const findRecord = id => S.records.find(r => r.id === id);
+export const findHolding = id => S.holdings.find(h => h.id === id);
+export const nextHoldingId = () => S.holdings.reduce((m, h) => Math.max(m, h.id), 0) + 1;
+
+export function addHolding(data) {
+  const h = { id: nextHoldingId(), tarih: todayISO(), ...data };
+  S.holdings.push(h);
+  return h;
+}
+export function updateHolding(id, data) {
+  const i = S.holdings.findIndex(h => h.id === id);
+  if (i > -1) S.holdings[i] = { ...S.holdings[i], ...data };
+}
+export function deleteHolding(id) {
+  S.holdings = S.holdings.filter(h => h.id !== id);
+}
 export const nextId = () => S.records.reduce((m, r) => Math.max(m, r.id), 0) + 1;
 
 export function inPeriod(r, p = S.period) {

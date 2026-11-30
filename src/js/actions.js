@@ -1,10 +1,11 @@
 // Ekranları yenileme ve değişiklikleri kaydetme (geri alma desteğiyle)
-import { S, save, snapshot, restore } from './store.js';
+import { S, save, snapshot, restore, applySnapshot } from './store.js';
 import { snack } from './ui.js';
 import { renderHeader, renderHome, renderLoadError } from './home.js';
 import { renderBudget } from './budget.js';
 import { renderAnalytics } from './analytics.js';
 import { renderSettings } from './settings.js';
+import { renderHoldings } from './holdings.js';
 
 export function refresh() {
   renderHeader();
@@ -13,6 +14,7 @@ export function refresh() {
   if (S.tab === 'budget') renderBudget();
   if (S.tab === 'analytics') renderAnalytics();
   if (S.tab === 'settings') renderSettings();
+  if (S.tab === 'assets') renderHoldings();
 }
 
 // mutator kayıtları değiştirir; kaydetme başarısız olursa değişiklik geri alınır.
@@ -22,7 +24,7 @@ export async function commit(mutator, { message, undo = false, duration } = {}) 
   try {
     await save();
   } catch (e) {
-    S.records = JSON.parse(snap);
+    applySnapshot(snap);
     refresh();
     snack(e.message || 'Kaydedilemedi', { type: 'err', duration: 5000 });
     return undefined;

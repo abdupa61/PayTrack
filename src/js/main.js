@@ -1,6 +1,6 @@
 // PayTrack — giriş noktası: başlatma, olay yönetimi, sekmeler, geri tuşu
 import {
-  S, load, saveNakit, saveTheme, saveNotif, onSaved, replaceAll, parseRecords, snapshot, restore, inPeriod,
+  S, load, saveNakit, saveTheme, saveNotif, onSaved, replaceAll, parseBackup, backupObject, snapshot, restore, inPeriod,
   findRecord,
 } from './store.js';
 import { icon, closeTop, confirmDialog, snack, hasOpenSheet } from './ui.js';
@@ -10,6 +10,8 @@ import {
   openForm, openDetail, openPeriodPicker, openSortSheet, deleteWithUndo, togglePaidWithUndo,
 } from './sheets.js';
 import { onBackButton, exitApp, exportTextFile, setSystemBars, openNotificationSettings } from './native.js';
+import { openHoldingForm } from './holdings.js';
+import { loadCachedRates, refreshRates } from './rates.js';
 import {
   initNotifications, scheduleSync, refreshPermission, requestPermission, sendTestNotification,
 } from './notify.js';
@@ -37,10 +39,26 @@ function setTab(tab) {
   updateFab();
   window.scrollTo(0, 0);
   refresh();
+  if (tab === 'assets') updateRates(false);
 }
 
 function updateFab() {
-  $('fab').classList.toggle('hidden', S.tab !== 'home' || S.selecting);
+  $('fab').classList.toggle('hidden', !['home', 'assets'].includes(S.tab) || S.selecting);
+  $('fab').querySelector('span').textContent = S.tab === 'assets' ? 'Ekle' : 'Borç ekle';
+  $('fab').setAttribute('aria-label', S.tab === 'assets' ? 'Altın veya döviz ekle' : 'Yeni borç ekle');
+}
+
+// ── Kurlar ────────────────────────────────────────────
+async function updateRates(force) {
+  const p = refreshRates({ force });
+  if (S.tab === 'assets') refresh();     // yükleniyor durumunu göster
+  try {
+    await p;
+  } catch (e) {
+    console.warn('Kurlar alınamadı', e);
+    if (force) snack('Kurlar güncellenemedi. İnternet bağlantınızı kontrol edin.', { type: 'err' });
+  }
+  if (S.tab === 'assets') refresh();
 }
 
 function enterSelect(id) {
@@ -72,9 +90,9 @@ function closeSearch() {
 
 // ── Yedekleme ─────────────────────────────────────────
 async function doExport() {
-  if (!S.records.length) { snack('Dışa aktarılacak kayıt yok'); return; }
+  if (!S.records.length && !S.holdings.length) { snack('Dışa aktarılacak kayıt yok'); return; }
   try {
-    const r = await exportTextFile(`paytrack_yedek_${todayISO()}.json`, JSON.stringify(S.records, null, 2));
+    const r = await exportTextFile(`paytrack_yedek_${todayISO()}.json`, JSON.stringify(backupObject(), null, 2));
     if (r === 'downloaded') snack('Yedek indirildi');
   } catch (e) {
     snack('Dışa aktarılamadı: ' + (e.message || e), { type: 'err' });
@@ -85,32 +103,35 @@ async function onImportFile(e) {
   const file = e.target.files[0];
   e.target.value = '';
   if (!file) return;
-  let records;
+  let records, holdings;
   try {
-    records = parseRecords(await file.text());
+    ({ records, holdings } = parseBackup(await file.text()));
   } catch (err) {
     snack('Dosya okunamadı: ' + err.message, { type: 'err', duration: 5000 });
     return;
   }
-  const replacing = S.records.length;
+  const replacing = S.records.length + (holdings ? S.holdings.length : 0);
+  const inFile = `<b>${records.length}</b> borç${holdings ? ` ve <b>${holdings.length}</b> altın/döviz kaydı` : ''}`;
+  const keepNote = !holdings && S.holdings.length
+    ? `<br><br>Bu eski biçimli bir yedek; mevcut <b>${S.holdings.length}</b> altın/döviz kaydınız korunacak.` : '';
   const ok = await confirmDialog({
     title: 'Yedek geri yüklensin mi?',
-    message: replacing
-      ? `Dosyada <b>${records.length}</b> kayıt var. Mevcut <b>${replacing}</b> kaydın yerini alacak.`
-      : `Dosyadaki <b>${records.length}</b> kayıt yüklenecek.`,
+    message: (replacing
+      ? `Dosyada ${inFile} var. Mevcut kayıtlarınızın yerini alacak.`
+      : `Dosyadaki ${inFile} yüklenecek.`) + keepNote,
     confirmText: 'Geri yükle',
   });
   if (!ok) return;
   const snap = S.loadError ? null : snapshot();
   try {
-    await replaceAll(records);
+    await replaceAll(records, holdings);
   } catch (err) {
     snack('Kaydedilemedi: ' + err.message, { type: 'err' });
     return;
   }
   S.period = defaultPeriod();
   setTab('home');
-  snack(`${records.length} kayıt yüklendi`, snap && replacing ? {
+  snack(`${records.length + (holdings ? holdings.length : 0)} kayıt yüklendi`, snap && replacing ? {
     action: 'Geri al',
     onAction: async () => { await restore(snap); S.period = defaultPeriod(); refresh(); snack('Geri alındı'); },
   } : {});
@@ -119,13 +140,13 @@ async function onImportFile(e) {
 async function wipeAll() {
   const ok = await confirmDialog({
     title: 'Tüm veriler silinsin mi?',
-    message: `${S.records.length} kayıt kalıcı olarak silinecek. Önce yedek almanız önerilir.`,
+    message: `${S.records.length} borç ve ${S.holdings.length} altın/döviz kaydı kalıcı olarak silinecek. Önce yedek almanız önerilir.`,
     confirmText: 'Hepsini sil', danger: true,
   });
   if (!ok) return;
   const snap = snapshot();
   try {
-    await replaceAll([]);
+    await replaceAll([], []);
   } catch (err) {
     snack(err.message, { type: 'err' });
     return;
@@ -210,7 +231,10 @@ document.addEventListener('change', e => {
 // ── Olaylar ───────────────────────────────────────────
 const actions = {
   'tab': el => setTab(el.dataset.tab),
-  'add': () => openForm(),
+  'add': () => (S.tab === 'assets' ? openHoldingForm() : openForm()),
+  'hold-tab': el => { S.holdingsTab = el.dataset.tur; refresh(); },
+  'hold-edit': el => openHoldingForm(+el.dataset.id),
+  'rates-refresh': () => updateRates(true),
   'open-detail': el => {
     const id = +el.dataset.id;
     if (S.selecting && el.classList.contains('debt')) toggleSelection(id);
@@ -314,8 +338,8 @@ document.addEventListener('contextmenu', e => { if (e.target.closest('.debt')) e
 // ── Kaydırarak ay değiştirme (üst başlık ve özet kartı) ─────────
 // Sola kaydır → sonraki ay, sağa kaydır → önceki ay. İçerik parmağı takip eder.
 function setupPeriodSwipe() {
-  const zones = [$('appbarPeriod'), document.querySelector('.summary')];
-  const movers = () => [document.querySelector('.period-btn'), document.querySelector('.summary')];
+  const zones = [$('appbarPeriod'), document.querySelector('#view-home .summary')];
+  const movers = () => [document.querySelector('.period-btn'), document.querySelector('#view-home .summary')];
   const setX = (x, animate) => movers().forEach(el => {
     el.style.transition = animate ? 'transform .18s ease, opacity .18s ease' : 'none';
     el.style.transform = x ? `translateX(${x}px)` : '';
@@ -386,6 +410,7 @@ async function init() {
   document.querySelectorAll('i[data-icon]').forEach(el => { el.outerHTML = icon(el.dataset.icon); });
 
   await load();
+  await loadCachedRates();
   applyTheme();
   S.period = defaultPeriod();
 
@@ -407,10 +432,12 @@ async function init() {
     await refreshPermission();
     if (before !== S.notifPerm) scheduleSync();
     if (!hasOpenSheet()) refresh();
+    if (S.tab === 'assets') updateRates(false);
   });
 
   setTab('home');
   document.body.classList.add('ready');
+  updateRates(false);   // arka planda; kurlar sekme açılınca hazır olsun
 
   // Bildirimler (arayüz göründükten sonra): kayıt değiştikçe yeniden planla; ilk açılışta izni iste
   onSaved(scheduleSync);

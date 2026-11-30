@@ -1,12 +1,13 @@
 # PayTrack
 
-Borç ve bütçe takibi için Android uygulaması. Veriler yalnızca telefonda saklanır; internet bağlantısı kullanılmaz.
+Borç ve bütçe takibi için Android uygulaması. Veriler yalnızca telefonda saklanır; internet yalnızca güncel altın/döviz kurları (Altınkaynak) için kullanılır.
 
 ## Özellikler
 
 - Dönem (ay) bazında borç listesi, vade tarihine göre gruplu görünüm
 - Üst başlıkta veya özet kartında sağa/sola kaydırarak ay değiştirme
 - Gecikmiş ve bugün vadesi gelen ödemeler için uyarı kartı
+- Altın/Döviz: elimdeki ve borç olan altın, dolar, euro, sterlin; Altınkaynak güncel kurlarıyla TL karşılığı ve net durum
 - Ödeme hatırlatma bildirimleri (varsayılan: vadeden 1 gün önce ve vade günü saat 10:00; Ayarlar'dan değiştirilebilir)
 - Taksitli borç ekleme (toplam tutar aylara bölünür)
 - Ödendi işaretleme, düzenleme, sonraki aya kopyalama, silme (hepsi geri alınabilir)
@@ -64,6 +65,12 @@ Diğer komutlar:
 - `npm run build:web` — yalnızca `src/` → `www/` derlemesi
 - `npm run sync` — web derlemesi + Android projesine kopyalama
 - `npm run serve` — arayüzü tarayıcıda `http://localhost:8080` adresinde açar (veriler tarayıcının localStorage'ında tutulur)
+
+## APK (GitHub Actions)
+
+`main`'e her gönderimde `.github/workflows/android.yml` debug APK'yı derler ve `v<versionName>` etiketli
+GitHub Release'e yükler. APK, telefondaki sürümle aynı anahtarla imzalanır (`DEBUG_KEYSTORE_B64` secret);
+imza tutmazsa yayınlanmaz.
 
 ## Telefona kurulum
 

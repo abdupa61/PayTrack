@@ -37,6 +37,9 @@
     </application>
 
 
+    <!-- Yalnızca Altınkaynak'tan güncel kur almak için -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <!-- Ödeme hatırlatmaları tam saatinde gelsin diye tam zamanlı alarm.
          Android 13+: USE_EXACT_ALARM kurulumda otomatik verilir (kullanıcıya ekran açılmaz).
          Android 12/12L: SCHEDULE_EXACT_ALARM varsayılan olarak verilidir. -->

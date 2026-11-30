@@ -12,7 +12,7 @@ export function renderHeader() {
   $('appbarSelect').classList.toggle('hidden', !S.selecting);
   $('appbarPeriod').classList.toggle('hidden', S.selecting || !periodTab);
   $('appbarPlain').classList.toggle('hidden', S.selecting || periodTab);
-  $('plainTitle').textContent = { analytics: 'Analizler', settings: 'Ayarlar' }[S.tab] || 'PayTrack';
+  $('plainTitle').textContent = { analytics: 'Analizler', settings: 'Ayarlar', assets: 'Altın & Döviz' }[S.tab] || 'PayTrack';
   $('selectCount').textContent = `${S.selection.size} seçildi`;
 
   $('periodLabel').textContent = S.period ? periodLabel(S.period.ay, S.period.yil) : 'Tüm Dönemler';
