@@ -38,6 +38,9 @@ jobs:
           java-version: 21
 
       - uses: android-actions/setup-android@v3
+        with:
+          # Varsayılan "tools" paketi yeni cmdline-tools'ta yok ve kurulum hata veriyor
+          packages: platform-tools
 
       - name: İmza anahtarını yükle
         env:
@@ -47,8 +50,17 @@ jobs:
             echo "::error::DEBUG_KEYSTORE_B64 secret tanımlı değil. Telefondaki uygulamayla aynı anahtar olmadan APK yayınlanmaz."
             exit 1
           fi
-          mkdir -p ~/.android
-          echo "$DEBUG_KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+          KS="$RUNNER_TEMP/paytrack-debug.keystore"
+          echo "$DEBUG_KEYSTORE_B64" | base64 -d > "$KS"
+          # Derlemeden önce anahtarın doğru olduğunu kontrol et
+          FP=$(keytool -list -v -keystore "$KS" -storepass android | grep -m1 'SHA256:' | awk '{print $2}' | tr -d ':' | tr 'A-F' 'a-f')
+          echo "Anahtar parmak izi: $FP"
+          if [ "$FP" != "$EXPECTED_CERT_SHA256" ]; then
+            echo "::error::DEBUG_KEYSTORE_B64 içindeki anahtar telefondaki uygulamanın anahtarı değil ($FP)."
+            exit 1
+          fi
+          # Gradle bu yolu android/app/build.gradle içindeki signingConfigs.debug ile kullanır
+          echo "PAYTRACK_DEBUG_KEYSTORE=$KS" >> "$GITHUB_ENV"
 
       - name: Bağımlılıklar
         run: npm ci
