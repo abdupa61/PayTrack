@@ -16,6 +16,20 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        debug {
+            // CI'da (GitHub Actions) DEBUG_KEYSTORE_B64 secret'ından çözülen anahtar kullanılır.
+            // Telefondaki uygulamayla aynı anahtar olmalı (SHA-256 27dcb2b7…e32e9b); yoksa güncelleme kurulmaz.
+            // Değişken yoksa (yerel derleme) Android'in varsayılan ~/.android/debug.keystore dosyası kullanılır.
+            def ciKeystore = System.getenv("PAYTRACK_DEBUG_KEYSTORE")
+            if (ciKeystore) {
+                storeFile file(ciKeystore)
+                storePassword "android"
+                keyAlias "androiddebugkey"
+                keyPassword "android"
+            }
+        }
+    }
     buildTypes {
         release {
             minifyEnabled false

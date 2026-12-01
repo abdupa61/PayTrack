@@ -1,5 +1,7 @@
 # PayTrack — Claude Code notları
 
+Kullanıcı bu projeye artık Claude Code **bulut** oturumlarından (claude.ai/code / mobil) devam ediyor; yerel bilgisayar kapalı olabilir. APK'lar yalnızca GitHub Actions'tan gelir.
+
 Kişisel borç/bütçe takibi için Android uygulaması (Capacitor 8 + düz JS). Kullanıcıyla **Türkçe** konuş.
 
 ## Mimari
@@ -18,7 +20,10 @@ Kişisel borç/bütçe takibi için Android uygulaması (Capacitor 8 + düz JS).
 - Varlık kaydı `tur`: `varlik` | `alacak` | `borc`; `kod` `TRY` dahil; `maliyet` (yalnız varlıkta, kâr/zarar için) isteğe bağlı.
 - Google bulut yedeği kapalı (`allowBackup=false`); veri koruması otomatik yerel yedek + elle dışa aktarma ile.
 - Altın/döviz değerleme: varlıklar Altınkaynak **alış**, borçlar **satış** fiyatıyla. Kur ayrıştırma `parseTrNumber` ile (tutar ayrıştırıcısı `parseAmount` 2 haneye yuvarlar, kurlar için kullanma).
-- **İmza anahtarı:** Kullanıcı yeni APK'yı eskisinin üzerine kurar. APK her zaman aynı debug anahtarıyla imzalanmalı (SHA-256 `27dcb2b7…e32e9b`). CI bunu `DEBUG_KEYSTORE_B64` secret'ıyla yapar ve doğrular. Farklı anahtar = kullanıcı uygulamayı silmek zorunda kalır = tüm veriler gider.
+- **İmza anahtarı:** Kullanıcı yeni APK'yı eskisinin üzerine kurar. APK her zaman aynı debug anahtarıyla imzalanmalı (SHA-256 `27dcb2b7…e32e9b`). Farklı anahtar = kullanıcı uygulamayı silmek zorunda kalır = tüm veriler gider.
+  - CI: `DEBUG_KEYSTORE_B64` secret'ı `$RUNNER_TEMP`'e çözülür, parmak izi derlemeden önce ve APK'da tekrar kontrol edilir; yol `PAYTRACK_DEBUG_KEYSTORE` ortam değişkeniyle `android/app/build.gradle` → `signingConfigs.debug`'a verilir.
+  - `~/.android/debug.keystore`'a güvenme: GitHub runner'ında Gradle oradan okumuyor ve sessizce YENİ anahtar üretiyor (bu yüzden ilk CI denemeleri yanlış imzayla durdu). `signingConfigs.debug` bloğunu silme.
+  - Secret 2026-12-01'de doğru anahtarla (parmak izi doğrulanarak) yüklendi; "secret yanlış" sonucuna varmadan önce derleme kaydındaki "Anahtar parmak izi" satırına bak.
 
 ## Çalışma akışı ve APK teslimi
 - Değişiklikleri ayrı bir dalda yap ve PR aç (bulut oturumları dal gönderir). `main`'e birleştirme = APK yayını:
