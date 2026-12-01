@@ -1,11 +1,11 @@
 // PayTrack — giriş noktası: başlatma, olay yönetimi, sekmeler, geri tuşu
 import {
-  S, load, saveNakit, saveTheme, saveNotif, onSaved, replaceAll, parseBackup, backupObject, snapshot, restore, inPeriod,
-  findRecord,
+  S, load, saveNakit, saveTheme, saveNotif, saveTipsSeen, onSaved, replaceAll, parseBackup, backupObject,
+  snapshot, restore, inPeriod, findRecord, generateRecurring, save, markPaid,
 } from './store.js';
 import { icon, closeTop, confirmDialog, snack, hasOpenSheet } from './ui.js';
-import { refresh } from './actions.js';
-import { renderBudgetResult } from './budget.js';
+import { refresh, commit } from './actions.js';
+import { renderBudgetResult, onBudgetOptChange, openIncomeForm } from './budget.js';
 import {
   openForm, openDetail, openPeriodPicker, openSortSheet, deleteWithUndo, togglePaidWithUndo,
 } from './sheets.js';
@@ -15,6 +15,10 @@ import { loadCachedRates, refreshRates } from './rates.js';
 import {
   initNotifications, scheduleSync, refreshPermission, requestPermission, sendTestNotification,
 } from './notify.js';
+import { openRulesSheet } from './settings.js';
+import { LOCK, loadLock, showLock, isLocked, onVisibility, setupLock, disableLock, setDeviceUnlock } from './lock.js';
+import { loadAutoBackup, runAutoBackup, setAutoBackup, markManualBackup, AB } from './backup.js';
+import { pushWidget } from './widget.js';
 import { shiftPeriod, todayISO } from './util.js';
 
 const $ = id => document.getElementById(id);
@@ -94,6 +98,7 @@ async function doExport() {
   try {
     const r = await exportTextFile(`paytrack_yedek_${todayISO()}.json`, JSON.stringify(backupObject(), null, 2));
     if (r === 'downloaded') snack('Yedek indirildi');
+    if (r !== 'cancelled') { await markManualBackup(); refresh(); }
   } catch (e) {
     snack('Dışa aktarılamadı: ' + (e.message || e), { type: 'err' });
   }
@@ -103,9 +108,9 @@ async function onImportFile(e) {
   const file = e.target.files[0];
   e.target.value = '';
   if (!file) return;
-  let records, holdings;
+  let records, holdings, rules, incomes;
   try {
-    ({ records, holdings } = parseBackup(await file.text()));
+    ({ records, holdings, rules, incomes } = parseBackup(await file.text()));
   } catch (err) {
     snack('Dosya okunamadı: ' + err.message, { type: 'err', duration: 5000 });
     return;
@@ -124,7 +129,8 @@ async function onImportFile(e) {
   if (!ok) return;
   const snap = S.loadError ? null : snapshot();
   try {
-    await replaceAll(records, holdings);
+    await replaceAll(records, holdings, rules, incomes);
+    if (generateRecurring()) await save();
   } catch (err) {
     snack('Kaydedilemedi: ' + err.message, { type: 'err' });
     return;
@@ -174,6 +180,16 @@ function stepPeriod(n) {
 }
 
 // ── Bildirimler ───────────────────────────────────────
+// Bildirimdeki "Ödendi" düğmesi
+async function markPaidFromNotification(ids) {
+  const valid = ids.filter(id => findRecord(id));
+  if (!valid.length) return;
+  await commit(() => markPaid(valid), {
+    message: n => (n ? `${n === 1 ? `"${findRecord(valid[0]).kalem}"` : `${n} borç`} ödendi olarak işaretlendi` : 'Zaten ödenmiş'),
+    undo: true,
+  });
+}
+
 function notifChanged() {
   saveNotif();
   scheduleSync();
@@ -216,8 +232,25 @@ function openFromNotification(extra) {
   setTab('home');
 }
 
-document.addEventListener('change', e => {
-  if (e.target.id === 'notifEnabled') setNotificationsEnabled(e.target.checked);
+document.addEventListener('change', async e => {
+  const id = e.target.id;
+  if (id === 'notifEnabled') setNotificationsEnabled(e.target.checked);
+  if (id === 'notifOverdue') { S.notif.overdue = e.target.checked; notifChanged(); }
+  if (id === 'optGecikmis' || id === 'optVarlik') onBudgetOptChange(id, e.target.checked);
+  if (id === 'lockEnabled') {
+    e.target.checked = LOCK.enabled;   // sonuç PIN akışından sonra belli olur
+    const done = () => { pushWidget({ hidden: LOCK.enabled }); refresh(); };
+    if (LOCK.enabled) disableLock(done); else setupLock(done);
+  }
+  if (id === 'lockDevice') {
+    if (!(await setDeviceUnlock(e.target.checked))) snack('Doğrulanamadı');
+    refresh();
+  }
+  if (id === 'autoBackup') {
+    await setAutoBackup(e.target.checked);
+    refresh();
+    if (e.target.checked && AB.error) snack('Otomatik yedek yazılamadı: ' + AB.error, { type: 'err', duration: 6000 });
+  }
   if (e.target.id === 'notifTime' && e.target.value) {
     const [h, m] = e.target.value.split(':').map(Number);
     if (Number.isInteger(h) && Number.isInteger(m)) {
@@ -300,6 +333,25 @@ const actions = {
     }
   },
   'notif-open-settings': () => openNotificationSettings(),
+  'tips-done': () => { S.tipsSeen = true; saveTipsSeen(); refresh(); },
+  'tips-reset': () => { S.tipsSeen = false; saveTipsSeen(); setTab('home'); snack('Kısayollar Borçlar ekranında'); },
+  'search-kalem': el => {
+    S.query = el.dataset.k;
+    S.filter = 'all';
+    setTab('home');
+    $('searchBox').classList.remove('hidden');
+    $('searchInput').value = S.query;
+    refresh();
+  },
+  'income-add': () => openIncomeForm(),
+  'income-edit': el => openIncomeForm(+el.dataset.id),
+  'open-rules': () => openRulesSheet(),
+  'backup-now': async () => {
+    const ok = await runAutoBackup({ force: true });
+    refresh();
+    if (ok) snack('Yedek Belgeler/PayTrack klasörüne yazıldı');
+    else snack(AB.error ? 'Yedek yazılamadı: ' + AB.error : 'Yedeklenecek kayıt yok', { type: AB.error ? 'err' : 'info', duration: 6000 });
+  },
   'import': () => $('importFile').click(),
   'wipe': () => wipeAll(),
 };
@@ -334,6 +386,67 @@ document.addEventListener('pointermove', e => {
   if (pressTimer && pressStart && Math.hypot(e.clientX - pressStart.x, e.clientY - pressStart.y) > 10) cancelPress();
 });
 document.addEventListener('contextmenu', e => { if (e.target.closest('.debt')) e.preventDefault(); });
+
+// ── Borç kartını sağa kaydırarak ödendi/ödenmedi işaretleme ─────
+function setupCardSwipe() {
+  const list = $('debtList');
+  let card = null, bg = null, start = null, dx = 0, locked = null;
+  const reset = animate => {
+    if (!card) return;
+    const c = card, b = bg;
+    c.style.transition = animate ? 'transform .2s ease' : 'none';
+    c.style.transform = '';
+    setTimeout(() => { c.classList.remove('swiping'); b?.remove(); }, animate ? 200 : 0);
+    card = null; bg = null;
+  };
+  list.addEventListener('touchstart', e => {
+    if (S.selecting || e.touches.length !== 1) return;
+    const c = e.target.closest('.debt');
+    if (!c || e.target.closest('.debt-check')) return;
+    card = c;
+    start = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    dx = 0;
+    locked = null;
+  }, { passive: true });
+  list.addEventListener('touchmove', e => {
+    if (!card) return;
+    const mx = e.touches[0].clientX - start.x;
+    const my = e.touches[0].clientY - start.y;
+    if (locked === null && Math.hypot(mx, my) > 10) locked = mx > 0 && Math.abs(mx) > Math.abs(my) * 1.3 ? 'x' : 'y';
+    if (locked !== 'x') { if (locked === 'y') { card = null; } return; }
+    if (e.cancelable) e.preventDefault();
+    clearTimeout(pressTimer); pressTimer = null;   // uzun basma iptal
+    if (!bg) {
+      const paid = findRecord(+card.dataset.id)?.odendi;
+      bg = document.createElement('div');
+      bg.className = `swipe-bg ${paid ? 'undo' : ''}`;
+      bg.innerHTML = `${icon(paid ? 'undo' : 'check')}<span>${paid ? 'Ödenmedi' : 'Ödendi'}</span>`;
+      bg.style.top = `${card.offsetTop}px`;
+      bg.style.height = `${card.offsetHeight}px`;
+      card.parentElement.insertBefore(bg, card);
+      card.classList.add('swiping');
+    }
+    dx = Math.max(0, mx);
+    card.style.transition = 'none';
+    card.style.transform = `translateX(${dx}px)`;
+    bg.classList.toggle('armed', dx > 90);
+  }, { passive: false });
+  const end = () => {
+    if (!card) return;
+    if (locked !== 'x') { card = null; return; }
+    suppressClick = true;
+    setTimeout(() => { suppressClick = false; }, 350);
+    const id = +card.dataset.id;
+    const go = dx > 90;
+    reset(true);
+    if (go) {
+      if (navigator.vibrate) navigator.vibrate(12);
+      setTimeout(() => togglePaidWithUndo(id), 180);
+    }
+  };
+  list.addEventListener('touchend', end);
+  list.addEventListener('touchcancel', () => reset(true));
+}
 
 // ── Kaydırarak ay değiştirme (üst başlık ve özet kartı) ─────────
 // Sola kaydır → sonraki ay, sağa kaydır → önceki ay. İçerik parmağı takip eder.
@@ -395,6 +508,7 @@ function setupPeriodSwipe() {
 
 // Android geri tuşu: açık pencereyi kapat → seçimi bırak → aramayı kapat → ana sekmeye dön → çık
 function handleBack() {
+  if (isLocked()) { exitApp(); return; }
   if (closeTop()) return;
   if (S.selecting) { exitSelect(); return; }
   if (!$('searchBox').classList.contains('hidden')) { closeSearch(); return; }
@@ -406,12 +520,25 @@ document.addEventListener('keydown', e => {
 });
 
 // ── Başlat ────────────────────────────────────────────
+// Ay değişince düzenli borçları ekle, haftalık yedeği ve widget'ı güncelle
+async function dailyMaintenance() {
+  if (!S.loadError && generateRecurring()) {
+    try { await save(); } catch (e) { console.error(e); }
+  }
+  await runAutoBackup();
+  pushWidget({ hidden: LOCK.enabled });
+}
+
 async function init() {
   document.querySelectorAll('i[data-icon]').forEach(el => { el.outerHTML = icon(el.dataset.icon); });
 
   await load();
-  await loadCachedRates();
+  await Promise.all([loadCachedRates(), loadLock(), loadAutoBackup()]);
   applyTheme();
+  const lockPromise = showLock();   // kilit ekranı veriler görünmeden önce açılır
+  if (!S.loadError && generateRecurring()) {
+    try { await save(); } catch (e) { console.error(e); }
+  }
   S.period = defaultPeriod();
 
   $('searchInput').addEventListener('input', e => { S.query = e.target.value; refresh(); });
@@ -423,10 +550,13 @@ async function init() {
   $('importFile').addEventListener('change', onImportFile);
   onBackButton(handleBack);
   setupPeriodSwipe();
+  setupCardSwipe();
 
   // Gün değişince (uygulama arka plandan dönünce) vade durumlarını yenile
   document.addEventListener('visibilitychange', async () => {
+    onVisibility(document.hidden);
     if (document.hidden) return;
+    dailyMaintenance();
     // Kullanıcı sistem ayarlarından izni değiştirmiş olabilir
     const before = S.notifPerm;
     await refreshPermission();
@@ -438,11 +568,14 @@ async function init() {
   setTab('home');
   document.body.classList.add('ready');
   updateRates(false);   // arka planda; kurlar sekme açılınca hazır olsun
+  await lockPromise;
 
   // Bildirimler (arayüz göründükten sonra): kayıt değiştikçe yeniden planla; ilk açılışta izni iste
   onSaved(scheduleSync);
+  onSaved(() => pushWidget({ hidden: LOCK.enabled }));
+  dailyMaintenance();
   try {
-    await initNotifications(openFromNotification);
+    await initNotifications(openFromNotification, markPaidFromNotification);
     if (S.notif.enabled && S.notifPerm === 'prompt') await requestPermission();
   } catch (e) {
     console.error('Bildirimler başlatılamadı', e);

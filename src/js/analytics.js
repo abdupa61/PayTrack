@@ -2,7 +2,8 @@
 import {
   Chart, BarController, BarElement, CategoryScale, LinearScale, Tooltip, Legend,
 } from 'chart.js';
-import { S } from './store.js';
+import { S, paidOf } from './store.js';
+import { CATEGORIES, catKeyOf } from './categories.js';
 import { icon } from './ui.js';
 import { escH, fmtTL, fmtCompact, fmtPct, MONTHS_SHORT, MONTHS, baseKalem } from './util.js';
 
@@ -25,6 +26,7 @@ export function renderAnalytics() {
   }
   if (S.analyticsTab === 'trend') renderTrend(body);
   if (S.analyticsTab === 'kalem') renderKalem(body);
+  if (S.analyticsTab === 'kategori') renderKategori(body);
   if (S.analyticsTab === 'yillik') renderYillik(body);
 }
 
@@ -34,7 +36,8 @@ function monthly() {
     const k = r.donem_yil * 100 + r.donem_ay;
     if (!map.has(k)) map.set(k, { ay: r.donem_ay, yil: r.donem_yil, odenen: 0, bekleyen: 0 });
     const m = map.get(k);
-    if (r.odendi) m.odenen += r.tutar; else m.bekleyen += r.tutar;
+    const p = paidOf(r);
+    m.odenen += p; m.bekleyen += r.tutar - p;
   });
   return [...map.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
 }
@@ -105,7 +108,7 @@ function renderKalem(body) {
     if (!map.has(k)) map.set(k, { name, toplam: 0, odenen: 0, adet: 0 });
     const g = map.get(k);
     g.toplam += r.tutar; g.adet++;
-    if (r.odendi) g.odenen += r.tutar;
+    g.odenen += paidOf(r);
   });
   const list = [...map.values()].sort((a, b) => b.toplam - a.toplam);
   const max = list[0]?.toplam || 1;
@@ -113,14 +116,48 @@ function renderKalem(body) {
   body.innerHTML = `<div class="card">
     <div class="card-title">Kalemlere göre <small>${list.length} kalem · ${fmtTL(sum)}</small></div>
     <div class="rank-list">
-      ${list.map(g => `<div class="rank-row">
+      ${list.map(g => `<button class="rank-row" data-action="search-kalem" data-k="${escH(g.name)}">
         <div class="rank-top"><strong>${escH(g.name)}</strong><span>${fmtTL(g.toplam)}</span></div>
         <div class="bar-track"><div class="split-bar" style="width:${(g.toplam / max * 100).toFixed(1)}%">
           <i class="sb-paid" style="flex:${g.odenen}"></i><i class="sb-pend" style="flex:${g.toplam - g.odenen}"></i>
         </div></div>
-        <div class="rank-sub"><span>${g.adet} kayıt · ${fmtPct(g.toplam / sum * 100)}</span>${g.toplam - g.odenen > 0 ? `<span class="c-rose">${fmtTL(g.toplam - g.odenen)} bekliyor</span>` : '<span class="c-green">Tamamı ödendi</span>'}</div>
+        <div class="rank-sub"><span>${g.adet} kayıt · ${fmtPct(g.toplam / sum * 100)}</span>${g.toplam - g.odenen > 0.004 ? `<span class="c-rose">${fmtTL(g.toplam - g.odenen)} bekliyor</span>` : '<span class="c-green">Tamamı ödendi</span>'}</div>
+      </button>`).join('')}
+    </div>
+    <p class="hint">Bir kaleme dokunarak tüm kayıtlarını görebilirsiniz.</p>
+  </div>`;
+}
+
+function renderKategori(body) {
+  const map = new Map(CATEGORIES.map(c => [c.key, { c, toplam: 0, odenen: 0, adet: 0 }]));
+  S.records.forEach(r => {
+    const g = map.get(catKeyOf(r));
+    g.toplam += r.tutar; g.adet++; g.odenen += paidOf(r);
+  });
+  const list = [...map.values()].filter(g => g.adet).sort((a, b) => b.toplam - a.toplam);
+  const sum = list.reduce((s, g) => s + g.toplam, 0) || 1;
+  // Halka grafik: conic-gradient ile
+  let acc = 0;
+  const stops = list.map(g => {
+    const from = acc; acc += g.toplam / sum * 100;
+    return `${g.c.renk} ${from.toFixed(2)}% ${acc.toFixed(2)}%`;
+  }).join(', ');
+  body.innerHTML = `<div class="card">
+    <div class="card-title">Kategorilere göre <small>tüm dönemler · ${fmtTL(sum)}</small></div>
+    <div class="donut-wrap">
+      <div class="donut" style="background:conic-gradient(${stops})"><div><b>${list.length}</b><small>kategori</small></div></div>
+      <div class="donut-legend">${list.slice(0, 5).map(g => `<div><i style="background:${g.c.renk}"></i><span>${g.c.ad}</span><b>${fmtPct(g.toplam / sum * 100, 0)}</b></div>`).join('')}</div>
+    </div>
+    <div class="rank-list">
+      ${list.map(g => `<div class="rank-row">
+        <div class="rank-top"><strong class="cat-name"><span class="cat-dot" style="--c:${g.c.renk}">${icon(g.c.ic)}</span>${g.c.ad}</strong><span>${fmtTL(g.toplam)}</span></div>
+        <div class="bar-track"><div class="split-bar" style="width:${(g.toplam / list[0].toplam * 100).toFixed(1)}%">
+          <i class="sb-paid" style="flex:${g.odenen}"></i><i class="sb-pend" style="flex:${g.toplam - g.odenen}"></i>
+        </div></div>
+        <div class="rank-sub"><span>${g.adet} kayıt · ${fmtPct(g.toplam / sum * 100)}</span>${g.toplam - g.odenen > 0.004 ? `<span class="c-rose">${fmtTL(g.toplam - g.odenen)} bekliyor</span>` : '<span class="c-green">Tamamı ödendi</span>'}</div>
       </div>`).join('')}
     </div>
+    <p class="hint">Kategori, borç eklerken veya düzenlerken seçilir; seçilmemişse kalem adından tahmin edilir.</p>
   </div>`;
 }
 
@@ -130,7 +167,8 @@ function renderYillik(body) {
     if (!map.has(r.donem_yil)) map.set(r.donem_yil, { odenen: 0, bekleyen: 0, adet: 0 });
     const y = map.get(r.donem_yil);
     y.adet++;
-    if (r.odendi) y.odenen += r.tutar; else y.bekleyen += r.tutar;
+    const p = paidOf(r);
+    y.odenen += p; y.bekleyen += r.tutar - p;
   });
   const years = [...map.entries()].sort((a, b) => b[0] - a[0]);
   body.innerHTML = years.map(([yil, d]) => {

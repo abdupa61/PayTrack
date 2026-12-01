@@ -9,6 +9,11 @@ import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.provider.Settings;
+import androidx.biometric.BiometricManager;
+import androidx.biometric.BiometricPrompt;
+import androidx.core.content.ContextCompat;
+import androidx.fragment.app.FragmentActivity;
+import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
@@ -46,6 +51,58 @@ public class ThemeBridgePlugin extends Plugin {
         intent.putExtra(Settings.EXTRA_APP_PACKAGE, getContext().getPackageName());
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         getContext().startActivity(intent);
+        call.resolve();
+    }
+
+    // Parmak izi/yüz (zayıf biyometri dahil) veya telefonun ekran kilidi (PIN/desen/şifre)
+    private static final int AUTHENTICATORS =
+        BiometricManager.Authenticators.BIOMETRIC_WEAK | BiometricManager.Authenticators.DEVICE_CREDENTIAL;
+
+    /** Telefonda kullanılabilir bir kilit (biyometri veya ekran kilidi) var mı? */
+    @PluginMethod
+    public void biometricStatus(PluginCall call) {
+        int res = BiometricManager.from(getContext()).canAuthenticate(AUTHENTICATORS);
+        JSObject ret = new JSObject();
+        ret.put("available", res == BiometricManager.BIOMETRIC_SUCCESS);
+        call.resolve(ret);
+    }
+
+    /** Sistem doğrulama penceresini açar; başarılıysa resolve, iptal/hata durumunda reject. */
+    @PluginMethod
+    public void authenticate(PluginCall call) {
+        final String title = call.getString("title", "PayTrack");
+        final String subtitle = call.getString("subtitle", "");
+        getActivity().runOnUiThread(() -> {
+            try {
+                FragmentActivity activity = (FragmentActivity) getActivity();
+                BiometricPrompt prompt = new BiometricPrompt(activity, ContextCompat.getMainExecutor(getContext()),
+                    new BiometricPrompt.AuthenticationCallback() {
+                        @Override
+                        public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+                            call.resolve();
+                        }
+
+                        @Override
+                        public void onAuthenticationError(int code, CharSequence msg) {
+                            call.reject(String.valueOf(msg), String.valueOf(code));
+                        }
+                        // onAuthenticationFailed: tek başarısız deneme; pencere açık kalır, sonuç beklenir
+                    });
+                BiometricPrompt.PromptInfo.Builder info = new BiometricPrompt.PromptInfo.Builder()
+                    .setTitle(title)
+                    .setAllowedAuthenticators(AUTHENTICATORS);
+                if (!subtitle.isEmpty()) info.setSubtitle(subtitle);
+                prompt.authenticate(info.build());
+            } catch (Exception e) {
+                call.reject(e.getMessage());
+            }
+        });
+    }
+
+    /** Ana ekran widget'ını yeniden çizer (özet uygulama tarafından önceden kaydedilir). */
+    @PluginMethod
+    public void updateWidget(PluginCall call) {
+        PayTrackWidget.updateAll(getContext());
         call.resolve();
     }
 

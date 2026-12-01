@@ -1,5 +1,5 @@
 // Borçlar ekranı ve üst çubuk
-import { S, periodRecords, totals, visibleRows, urgentDebts } from './store.js';
+import { S, periodRecords, totals, visibleRows, urgentDebts, isSearching, partialSum, remainingOf } from './store.js';
 import { icon } from './ui.js';
 import {
   escH, fmtTL, fmtDateShort, daysUntil, periodLabel, relativeDayLabel, MONTHS_SHORT,
@@ -12,7 +12,7 @@ export function renderHeader() {
   $('appbarSelect').classList.toggle('hidden', !S.selecting);
   $('appbarPeriod').classList.toggle('hidden', S.selecting || !periodTab);
   $('appbarPlain').classList.toggle('hidden', S.selecting || periodTab);
-  $('plainTitle').textContent = { analytics: 'Analizler', settings: 'Ayarlar', assets: 'Altın & Döviz' }[S.tab] || 'PayTrack';
+  $('plainTitle').textContent = { analytics: 'Analizler', settings: 'Ayarlar', assets: 'Varlıklar' }[S.tab] || 'PayTrack';
   $('selectCount').textContent = `${S.selection.size} seçildi`;
 
   $('periodLabel').textContent = S.period ? periodLabel(S.period.ay, S.period.yil) : 'Tüm Dönemler';
@@ -37,7 +37,8 @@ function debtCard(r, showDate) {
   const [ty, tm] = r.tarih.split('-').map(Number);
   const otherPeriod = (r.donem_ay !== tm || r.donem_yil !== ty)
     ? `<span class="meta-muted">${MONTHS_SHORT[r.donem_ay]} ${r.donem_yil} dönemi</span>` : '';
-  const date = showDate ? `<span class="meta-muted">${fmtDateShort(r.tarih)}</span>` : '';
+  const date = showDate ? `<span class="meta-muted">${fmtDateShort(r.tarih)}${isSearching() && r.donem_yil !== new Date().getFullYear() ? ` ${r.donem_yil}` : ''}</span>` : '';
+  const partial = !r.odendi && partialSum(r) > 0 ? `<span class="chip chip-soon">Kalan ${fmtTL(remainingOf(r))}</span>` : '';
   const checkCls = S.selecting ? (sel ? 'sel on' : 'sel') : (r.odendi ? 'on' : '');
   const checkAction = S.selecting ? 'select-toggle' : 'toggle-paid';
   const label = S.selecting ? 'Seç' : (r.odendi ? 'Ödenmedi olarak işaretle' : 'Ödendi olarak işaretle');
@@ -45,8 +46,8 @@ function debtCard(r, showDate) {
     <div class="debt ${state} ${sel ? 'selected' : ''}" data-action="open-detail" data-id="${r.id}">
       <button class="debt-check ${checkCls}" data-action="${checkAction}" data-id="${r.id}" aria-label="${label}">${icon('check')}</button>
       <div class="debt-main">
-        <div class="debt-title"><span>${escH(r.kalem)}</span>${r.notlar.trim() ? icon('note', 'note-ic') : ''}</div>
-        ${(chip || date || otherPeriod) ? `<div class="debt-meta">${chip}${date}${otherPeriod}</div>` : ''}
+        <div class="debt-title"><span>${escH(r.kalem)}</span>${r.tekrar != null ? icon('repeat', 'note-ic') : ''}${r.notlar.trim() ? icon('note', 'note-ic') : ''}</div>
+        ${(chip || partial || date || otherPeriod) ? `<div class="debt-meta">${chip}${partial}${date}${otherPeriod}</div>` : ''}
       </div>
       <div class="debt-amount">${fmtTL(r.tutar)}</div>
     </div>`;
@@ -119,6 +120,8 @@ export function renderHome() {
   const list = $('debtList');
   const footer = $('listFooter');
   const rows = visibleRows();
+  renderTips();
+  $('searchScope').classList.toggle('hidden', !isSearching() || !S.period);
 
   if (!S.records.length) {
     list.innerHTML = emptyState({
@@ -130,7 +133,7 @@ export function renderHome() {
     footer.textContent = '';
     return;
   }
-  if (!pr.length) {
+  if (!pr.length && !isSearching()) {
     list.innerHTML = emptyState({
       ic: 'calendar', title: 'Bu dönemde borç yok',
       text: `${periodLabel(S.period.ay, S.period.yil)} için kayıt bulunmuyor.`,
@@ -143,7 +146,7 @@ export function renderHome() {
   if (!rows.length) {
     list.innerHTML = emptyState({
       ic: 'search', title: 'Sonuç bulunamadı',
-      text: S.query ? `"${escH(S.query)}" ile eşleşen kayıt yok.` : 'Bu filtrede gösterilecek kayıt yok.',
+      text: S.query ? `"${escH(S.query)}" ile eşleşen kayıt yok (tüm dönemlerde arandı).` : 'Bu filtrede gösterilecek kayıt yok.',
     });
     footer.textContent = '';
     return;
@@ -175,6 +178,22 @@ export function renderHome() {
   const t = totals(rows);
   const label = { all: 'Toplam', pending: 'Bekleyen', paid: 'Ödenen' }[S.filter];
   footer.innerHTML = `<span>${rows.length} kayıt</span><span>${label}: <strong>${fmtTL(t.toplam)}</strong></span>`;
+}
+
+// İlk kullanımda gizli hareketleri tanıtan, bir kez kapatılan ipucu kartı
+function renderTips() {
+  const box = $('tipsCard');
+  if (S.tipsSeen || !S.records.length || S.selecting) { box.innerHTML = ''; return; }
+  box.innerHTML = `<div class="card tips-card">
+    <div class="tips-head">${icon('bulb')}<strong>Kısayollar</strong></div>
+    <ul>
+      <li><b>Sağa kaydır:</b> borcu ödendi olarak işaretle</li>
+      <li><b>Uzun bas:</b> birden fazla borcu seçip birlikte sil</li>
+      <li><b>Üstteki ay adını veya özet kartını yana kaydır:</b> önceki/sonraki ay</li>
+      <li><b>Arama</b> tüm aylarda arar; analizlerdeki kaleme dokunmak da arar</li>
+    </ul>
+    <button class="btn btn-tonal btn-block" data-action="tips-done">Anladım</button>
+  </div>`;
 }
 
 export function renderLoadError() {
