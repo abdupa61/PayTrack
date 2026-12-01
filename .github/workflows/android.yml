@@ -38,6 +38,9 @@ jobs:
           java-version: 21
 
       - uses: android-actions/setup-android@v3
+        with:
+          # Varsayılan "tools" paketi yeni cmdline-tools'ta yok ve kurulum hata veriyor
+          packages: platform-tools
 
       - name: İmza anahtarını yükle
         env:
