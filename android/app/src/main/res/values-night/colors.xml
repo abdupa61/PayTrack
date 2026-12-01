@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="app_bg">#0D0F1C</color>
+    <color name="w_bg">#161A2C</color>
+    <color name="w_text">#ECEEFA</color>
+    <color name="w_text2">#A4AAC6</color>
+    <color name="w_primary">#8F88FF</color>
+    <color name="w_rose">#FF6F8A</color>
+    <color name="w_line">#262B44</color>
 </resources>

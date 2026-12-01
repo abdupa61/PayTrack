@@ -4,4 +4,6 @@
     <string name="title_activity_main">PayTrack</string>
     <string name="package_name">com.paytrack.app</string>
     <string name="custom_url_scheme">com.paytrack.app</string>
+    <string name="widget_desc">Bu ayın bekleyen ödemeleri ve sıradaki borçlar</string>
+    <string name="widget_empty">Uygulamayı açınca güncellenir</string>
 </resources>

@@ -2,4 +2,11 @@
 <resources>
     <color name="app_bg">#F3F4F9</color>
     <color name="splash_icon_bg">#5B4CE8</color>
+    <!-- Ana ekran widget'ı -->
+    <color name="w_bg">#FFFFFF</color>
+    <color name="w_text">#151933</color>
+    <color name="w_text2">#586082</color>
+    <color name="w_primary">#4F46E5</color>
+    <color name="w_rose">#E11D48</color>
+    <color name="w_line">#E6E8F1</color>
 </resources>
