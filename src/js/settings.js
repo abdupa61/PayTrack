@@ -3,7 +3,7 @@ import { S, NOTIF_OFFSETS } from './store.js';
 import { icon } from './ui.js';
 import { notificationsSupported, describeNext } from './notify.js';
 
-export const APP_VERSION = '2.1.0';
+export const APP_VERSION = '2.2.0';
 
 const OFFSET_LABELS = { 0: 'Vade günü', 1: '1 gün önce', 3: '3 gün önce' };
 

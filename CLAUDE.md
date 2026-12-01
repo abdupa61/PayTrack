@@ -15,10 +15,14 @@ Kişisel borç/bütçe takibi için Android uygulaması (Capacitor 8 + düz JS).
 - Altın/döviz değerleme: varlıklar Altınkaynak **alış**, borçlar **satış** fiyatıyla. Kur ayrıştırma `parseTrNumber` ile (tutar ayrıştırıcısı `parseAmount` 2 haneye yuvarlar, kurlar için kullanma).
 - **İmza anahtarı:** Kullanıcı yeni APK'yı eskisinin üzerine kurar. APK her zaman aynı debug anahtarıyla imzalanmalı (SHA-256 `27dcb2b7…e32e9b`). CI bunu `DEBUG_KEYSTORE_B64` secret'ıyla yapar ve doğrular. Farklı anahtar = kullanıcı uygulamayı silmek zorunda kalır = tüm veriler gider.
 
-## Sürüm ve APK teslimi
-- Kullanıcı her değişiklikte APK istemiyor; değişiklikleri biriktir, APK istediğinde ver.
-- APK isteyince sürümü artır: `android/app/build.gradle` (`versionCode` +1, `versionName`), `src/js/settings.js` (`APP_VERSION`), `package.json` (`version`). Sonra `main`'e gönder; GitHub Actions (`.github/workflows/android.yml`) APK'yı derleyip `v<versionName>` release'ine koyar. Kullanıcıya release bağlantısını ver.
-- Aynı sürümle tekrar gönderilirse release'teki APK güncellenir (versionCode artmadıysa telefon güncelleme olarak kurmaz; her teslimde artır).
+## Çalışma akışı ve APK teslimi
+- Değişiklikleri ayrı bir dalda yap ve PR aç (bulut oturumları dal gönderir). `main`'e birleştirme = APK yayını:
+  GitHub Actions (`.github/workflows/android.yml`) birleştirmeden sonra APK'yı derler ve `v<versionName>` release'ine koyar.
+  Kullanıcı PR'ı telefondan (GitHub uygulaması) birleştirebilir; release bağlantısını ver.
+- Kullanıcı her değişiklikte APK istemiyor; değişiklikleri biriktir. APK isteyince PR'da sürümü artır:
+  `android/app/build.gradle` (`versionCode` +1, `versionName`), `src/js/settings.js` (`APP_VERSION`), `package.json` ve `package-lock.json` (`version`).
+- Sürüm artırılmadan `main`'e birleştirilirse aynı release'teki APK sessizce değiştirilir (`--clobber`) ve telefon bunu güncelleme olarak görmez. APK yayınlanacak her birleştirmede sürümü artır.
+- İmza anahtarının okunabilir kopyası yalnızca kullanıcıda: GitHub secret'ı geri okunamaz. Anahtarı yeniden üretme veya değiştirme.
 
 ## Doğrulama
 - Bulut oturumunda emülatör yok: en azından `npm ci && npm run build:web` çalıştır (sözdizimi/paket hatası yakalanır).
